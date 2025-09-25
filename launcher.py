@@ -112,12 +112,26 @@ def run_sdxl(args):
             print(f"[INFO] Loading checkpoint file: {model_path}")
             print(f"[INFO] Note: First run will download tokenizer/scheduler components (~50MB)")
             print(f"[INFO] These will be cached for future runs")
-            # Use a base SDXL model for components, load checkpoint weights
-            pipe = StableDiffusionXLPipeline.from_single_file(
-                model_path, 
-                torch_dtype=to_mps_dtype(),
-                use_safetensors=True
-            )
+            
+            try:
+                # Try loading as SDXL checkpoint with explicit config
+                pipe = StableDiffusionXLPipeline.from_single_file(
+                    model_path, 
+                    torch_dtype=to_mps_dtype(),
+                    use_safetensors=True,
+                    config="stabilityai/stable-diffusion-xl-base-1.0",
+                    original_config_file=None
+                )
+                print(f"[INFO] Successfully loaded as SDXL model")
+            except Exception as e:
+                print(f"[WARN] Failed to load as SDXL: {e}")
+                print(f"[INFO] Trying alternative loading method...")
+                # Fallback to auto-detection
+                pipe = StableDiffusionXLPipeline.from_single_file(
+                    model_path, 
+                    torch_dtype=to_mps_dtype(),
+                    use_safetensors=True
+                )
         else:
             print(f"[INFO] Loading diffusers format: {model_path}")
             pipe = AutoPipelineForText2Image.from_pretrained(
@@ -185,10 +199,10 @@ def parse_args():
     d.add_argument("--model", choices=["sdxl", "flux", "wan-ti2v"], required=True)
     d.add_argument("--prompt", required=True)
     d.add_argument("--negative-prompt", default=None)
-    d.add_argument("--height", type=int, default=768)
-    d.add_argument("--width", type=int, default=512)
-    d.add_argument("--steps", type=int, default=28)
-    d.add_argument("--guidance", type=float, default=5.5)
+    d.add_argument("--height", type=int, default=1024)
+    d.add_argument("--width", type=int, default=1024)
+    d.add_argument("--steps", type=int, default=40)
+    d.add_argument("--guidance", type=float, default=7.5)
     d.add_argument("--out", default=None)
 
     # model IDs (can be local folders under MODEL_DIR or HF Hub IDs)
