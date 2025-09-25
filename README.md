@@ -2,7 +2,7 @@
 
 A unified launcher for running Stable Diffusion models using the diffusers library on Apple Silicon (MPS) with support for local Stability Matrix models.
 
-## ⚠️ Important Limitations (as of 9/25/2024)
+## ⚠️ Important Limitations (as of v0.35.1)
 
 **Local Checkpoint Support:**
 - ✅ **SDXL models**: Full support for `.safetensors`/`.ckpt` files via `from_single_file()`
