@@ -48,7 +48,7 @@ def resolve_model(name_or_id: str) -> str:
     print(f"[DEBUG] Looking for: {name_or_id}")
     
     for root in roots:
-        for sub in ["", "checkpoints", "diffusers", "sdxl", "flux", "wan", "text2video", "StableDiffusion"]:
+        for sub in ["", "checkpoints", "diffusers", "sdxl", "flux", "wan", "text2video", "StableDiffusion", "DiffusionModels"]:
             # Try exact name
             cand = root / sub / name_or_id
             if cand.exists():
@@ -157,9 +157,42 @@ def run_sdxl(args):
     print(f"[OK] saved {out}")
 
 def run_flux(args):
-    pipe = DiffusionPipeline.from_pretrained(
-        resolve_model(args.flux_id), torch_dtype=to_mps_dtype(), variant="fp16"
-    ).to("mps" if torch.backends.mps.is_available() else "cpu")
+    model_path = resolve_model(args.flux_id)
+    
+    # Check if it's a single checkpoint file or diffusers format
+    if model_path.endswith(('.safetensors', '.ckpt')):
+        print(f"[INFO] Loading FLUX checkpoint file: {model_path}")
+        print(f"[INFO] Note: First run will download FLUX components")
+        
+        try:
+            # Try loading as FLUX checkpoint
+            pipe = DiffusionPipeline.from_single_file(
+                model_path, 
+                torch_dtype=to_mps_dtype(),
+                use_safetensors=True
+            )
+            print(f"[INFO] Successfully loaded FLUX model")
+        except Exception as e:
+            print(f"[WARN] Failed to load as FLUX: {e}")
+            print(f"[INFO] Trying alternative loading method...")
+            # Fallback to standard loading
+            pipe = DiffusionPipeline.from_pretrained(
+                model_path, torch_dtype=to_mps_dtype()
+            )
+    else:
+        print(f"[INFO] Loading FLUX diffusers format: {model_path}")
+        try:
+            pipe = DiffusionPipeline.from_pretrained(
+                model_path, torch_dtype=to_mps_dtype(), variant="fp16"
+            )
+        except ValueError:
+            # Fallback without variant if fp16 not available
+            pipe = DiffusionPipeline.from_pretrained(
+                model_path, torch_dtype=to_mps_dtype()
+            )
+
+    device = "mps" if torch.backends.mps.is_available() else "cpu"
+    pipe = pipe.to(device)
 
     load_loras(pipe, args.lora or [], args.lora_weight or [])
 
@@ -176,9 +209,36 @@ def run_flux(args):
     print(f"[OK] saved {out}")
 
 def run_wan_ti2v(args):
-    pipe = WanPipeline.from_pretrained(
-        resolve_model(args.wan_ti2v_id), torch_dtype=to_mps_dtype()
-    ).to("mps" if torch.backends.mps.is_available() else "cpu")
+    model_path = resolve_model(args.wan_ti2v_id)
+    
+    # Check if it's a single checkpoint file or diffusers format
+    if model_path.endswith(('.safetensors', '.ckpt')):
+        print(f"[INFO] Loading Wan checkpoint file: {model_path}")
+        print(f"[INFO] Note: First run will download Wan components")
+        
+        try:
+            # Try loading as Wan checkpoint
+            pipe = WanPipeline.from_single_file(
+                model_path, 
+                torch_dtype=to_mps_dtype(),
+                use_safetensors=True
+            )
+            print(f"[INFO] Successfully loaded Wan model")
+        except Exception as e:
+            print(f"[WARN] Failed to load as Wan checkpoint: {e}")
+            print(f"[INFO] Trying standard loading method...")
+            # Fallback to standard loading
+            pipe = WanPipeline.from_pretrained(
+                model_path, torch_dtype=to_mps_dtype()
+            )
+    else:
+        print(f"[INFO] Loading Wan diffusers format: {model_path}")
+        pipe = WanPipeline.from_pretrained(
+            model_path, torch_dtype=to_mps_dtype()
+        )
+
+    device = "mps" if torch.backends.mps.is_available() else "cpu"
+    pipe = pipe.to(device)
 
     out_video = pipe(
         prompt=args.prompt,
