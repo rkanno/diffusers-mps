@@ -4,6 +4,7 @@ from typing import Optional, List
 from PIL import Image
 
 import torch
+import diffusers
 from diffusers import (
     AutoPipelineForText2Image,
     DiffusionPipeline,
@@ -12,6 +13,8 @@ from diffusers import (
     ControlNetModel,
     WanPipeline
 )
+from huggingface_hub import snapshot_download, repo_exists
+from huggingface_hub.utils import HfHubHTTPError
 
 # ---------- Model path resolution ----------
 def _env_model_roots() -> List[pathlib.Path]:
@@ -73,6 +76,70 @@ def resolve_model(name_or_id: str) -> str:
 def to_mps_dtype():
     # MPS prefers float16 for speed; fall back gracefully
     return torch.float16 if torch.backends.mps.is_available() else torch.float32
+
+# ---------- Hugging Face cache helpers ----------
+def check_hf_cache(model_id: str) -> bool:
+    """Check if a Hugging Face model is already cached locally."""
+    cache_dir = pathlib.Path.home() / ".cache" / "huggingface" / "hub"
+    # Convert model ID to cache directory format: "models--org--model"
+    cache_name = f"models--{model_id.replace('/', '--')}"
+    cache_path = cache_dir / cache_name
+    
+    if cache_path.exists():
+        # Check if it has actual model files (not just empty directory)
+        model_files = list(cache_path.rglob("*.safetensors")) + list(cache_path.rglob("*.bin"))
+        return len(model_files) > 0
+    return False
+
+def prompt_download_hf_model(model_id: str, model_type: str, suggested_models: List[str]) -> str:
+    """Prompt user to download a Hugging Face model and return the selected model ID."""
+    print(f"\n[INFO] Checking Hugging Face cache for {model_type} models...")
+    
+    # Check which suggested models are already cached
+    cached_models = []
+    uncached_models = []
+    
+    for model in suggested_models:
+        if check_hf_cache(model):
+            cached_models.append(model)
+            print(f"[✓] {model} - Already cached")
+        else:
+            uncached_models.append(model)
+            print(f"[○] {model} - Not cached (will download)")
+    
+    if cached_models:
+        print(f"\n[INFO] Found {len(cached_models)} cached {model_type} model(s)")
+        print(f"[INFO] Recommend using: {cached_models[0]}")
+        
+        response = input(f"\nUse cached model '{cached_models[0]}'? [Y/n]: ").strip().lower()
+        if response in ['', 'y', 'yes']:
+            return cached_models[0]
+    
+    if uncached_models:
+        print(f"\n[INFO] Available {model_type} models to download:")
+        for i, model in enumerate(uncached_models, 1):
+            print(f"  {i}. {model}")
+        
+        print(f"\n[WARNING] Downloads are large (~10-25GB) and may take 30+ minutes")
+        response = input(f"Download a {model_type} model? [y/N]: ").strip().lower()
+        
+        if response in ['y', 'yes']:
+            if len(uncached_models) == 1:
+                return uncached_models[0]
+            else:
+                while True:
+                    try:
+                        choice = input(f"Select model (1-{len(uncached_models)}): ").strip()
+                        idx = int(choice) - 1
+                        if 0 <= idx < len(uncached_models):
+                            return uncached_models[idx]
+                        else:
+                            print(f"Please enter a number between 1 and {len(uncached_models)}")
+                    except ValueError:
+                        print("Please enter a valid number")
+    
+    print(f"[INFO] No {model_type} model selected. Exiting.")
+    raise SystemExit("No model selected")
 
 # ---------- LoRA helpers ----------
 def load_loras(pipe, loras: List[str], weights: List[float]):
@@ -162,12 +229,22 @@ def run_flux(args):
     # FLUX models only support diffusers format loading as of diffusers 0.35.1
     # Single checkpoint files (.safetensors/.ckpt) are not supported via from_single_file()
     if model_path.endswith(('.safetensors', '.ckpt')):
-        print(f"[ERROR] FLUX checkpoint files are not supported yet in diffusers library")
-        print(f"[INFO] Found: {model_path}")
-        print(f"[INFO] Please use a Hugging Face FLUX model ID instead:")
-        print(f"[INFO] - black-forest-labs/FLUX.1-dev")
-        print(f"[INFO] - black-forest-labs/FLUX.1-schnell")
-        raise SystemExit("FLUX checkpoint loading not supported")
+        print(f"[ERROR] FLUX checkpoint files are not supported yet in diffusers v{diffusers.__version__}")
+        print(f"[INFO] Found local checkpoint: {model_path}")
+        
+        # Suggest Hugging Face alternatives and check cache
+        suggested_models = [
+            "black-forest-labs/FLUX.1-schnell",  # Faster, fewer steps
+            "black-forest-labs/FLUX.1-dev"       # Higher quality
+        ]
+        
+        try:
+            selected_model = prompt_download_hf_model(args.flux_id, "FLUX", suggested_models)
+            print(f"[INFO] Using Hugging Face model: {selected_model}")
+            model_path = selected_model
+        except (KeyboardInterrupt, EOFError):
+            print("\n[INFO] Operation cancelled by user")
+            raise SystemExit("User cancelled")
     
     print(f"[INFO] Loading FLUX diffusers format: {model_path}")
     try:
@@ -203,12 +280,23 @@ def run_wan_ti2v(args):
     # Wan models only support diffusers format loading as of diffusers 0.35.1
     # Single checkpoint files (.safetensors/.ckpt) are not supported via from_single_file()
     if model_path.endswith(('.safetensors', '.ckpt')):
-        print(f"[ERROR] Wan checkpoint files are not supported yet in diffusers library")
-        print(f"[INFO] Found: {model_path}")
-        print(f"[INFO] Please use a Hugging Face Wan model ID instead:")
-        print(f"[INFO] - Wan-AI/Wan2.2-TI2V-5B-Diffusers")
-        print(f"[INFO] - Wan-AI/Wan2.1-T2V-14B-Diffusers")
-        raise SystemExit("Wan checkpoint loading not supported")
+        print(f"[ERROR] Wan checkpoint files are not supported yet in diffusers v{diffusers.__version__}")
+        print(f"[INFO] Found local checkpoint: {model_path}")
+        
+        # Suggest Hugging Face alternatives and check cache
+        suggested_models = [
+            "Wan-AI/Wan2.2-TI2V-5B-Diffusers",   # Smaller, faster
+            "Wan-AI/Wan2.1-T2V-14B-Diffusers",   # Larger, higher quality
+            "Wan-AI/Wan2.1-T2V-1.3B-Diffusers"   # Smallest, fastest
+        ]
+        
+        try:
+            selected_model = prompt_download_hf_model(args.wan_ti2v_id, "Wan", suggested_models)
+            print(f"[INFO] Using Hugging Face model: {selected_model}")
+            model_path = selected_model
+        except (KeyboardInterrupt, EOFError):
+            print("\n[INFO] Operation cancelled by user")
+            raise SystemExit("User cancelled")
     
     print(f"[INFO] Loading Wan diffusers format: {model_path}")
     pipe = WanPipeline.from_pretrained(
