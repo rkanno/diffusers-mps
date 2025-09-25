@@ -159,37 +159,26 @@ def run_sdxl(args):
 def run_flux(args):
     model_path = resolve_model(args.flux_id)
     
-    # Check if it's a single checkpoint file or diffusers format
+    # FLUX models only support diffusers format loading as of diffusers 0.35.1
+    # Single checkpoint files (.safetensors/.ckpt) are not supported via from_single_file()
     if model_path.endswith(('.safetensors', '.ckpt')):
-        print(f"[INFO] Loading FLUX checkpoint file: {model_path}")
-        print(f"[INFO] Note: First run will download FLUX components")
-        
-        try:
-            # Try loading as FLUX checkpoint
-            pipe = DiffusionPipeline.from_single_file(
-                model_path, 
-                torch_dtype=to_mps_dtype(),
-                use_safetensors=True
-            )
-            print(f"[INFO] Successfully loaded FLUX model")
-        except Exception as e:
-            print(f"[WARN] Failed to load as FLUX: {e}")
-            print(f"[INFO] Trying alternative loading method...")
-            # Fallback to standard loading
-            pipe = DiffusionPipeline.from_pretrained(
-                model_path, torch_dtype=to_mps_dtype()
-            )
-    else:
-        print(f"[INFO] Loading FLUX diffusers format: {model_path}")
-        try:
-            pipe = DiffusionPipeline.from_pretrained(
-                model_path, torch_dtype=to_mps_dtype(), variant="fp16"
-            )
-        except ValueError:
-            # Fallback without variant if fp16 not available
-            pipe = DiffusionPipeline.from_pretrained(
-                model_path, torch_dtype=to_mps_dtype()
-            )
+        print(f"[ERROR] FLUX checkpoint files are not supported yet in diffusers library")
+        print(f"[INFO] Found: {model_path}")
+        print(f"[INFO] Please use a Hugging Face FLUX model ID instead:")
+        print(f"[INFO] - black-forest-labs/FLUX.1-dev")
+        print(f"[INFO] - black-forest-labs/FLUX.1-schnell")
+        raise SystemExit("FLUX checkpoint loading not supported")
+    
+    print(f"[INFO] Loading FLUX diffusers format: {model_path}")
+    try:
+        pipe = DiffusionPipeline.from_pretrained(
+            model_path, torch_dtype=to_mps_dtype(), variant="fp16"
+        )
+    except ValueError:
+        # Fallback without variant if fp16 not available
+        pipe = DiffusionPipeline.from_pretrained(
+            model_path, torch_dtype=to_mps_dtype()
+        )
 
     device = "mps" if torch.backends.mps.is_available() else "cpu"
     pipe = pipe.to(device)
@@ -211,31 +200,20 @@ def run_flux(args):
 def run_wan_ti2v(args):
     model_path = resolve_model(args.wan_ti2v_id)
     
-    # Check if it's a single checkpoint file or diffusers format
+    # Wan models only support diffusers format loading as of diffusers 0.35.1
+    # Single checkpoint files (.safetensors/.ckpt) are not supported via from_single_file()
     if model_path.endswith(('.safetensors', '.ckpt')):
-        print(f"[INFO] Loading Wan checkpoint file: {model_path}")
-        print(f"[INFO] Note: First run will download Wan components")
-        
-        try:
-            # Try loading as Wan checkpoint
-            pipe = WanPipeline.from_single_file(
-                model_path, 
-                torch_dtype=to_mps_dtype(),
-                use_safetensors=True
-            )
-            print(f"[INFO] Successfully loaded Wan model")
-        except Exception as e:
-            print(f"[WARN] Failed to load as Wan checkpoint: {e}")
-            print(f"[INFO] Trying standard loading method...")
-            # Fallback to standard loading
-            pipe = WanPipeline.from_pretrained(
-                model_path, torch_dtype=to_mps_dtype()
-            )
-    else:
-        print(f"[INFO] Loading Wan diffusers format: {model_path}")
-        pipe = WanPipeline.from_pretrained(
-            model_path, torch_dtype=to_mps_dtype()
-        )
+        print(f"[ERROR] Wan checkpoint files are not supported yet in diffusers library")
+        print(f"[INFO] Found: {model_path}")
+        print(f"[INFO] Please use a Hugging Face Wan model ID instead:")
+        print(f"[INFO] - Wan-AI/Wan2.2-TI2V-5B-Diffusers")
+        print(f"[INFO] - Wan-AI/Wan2.1-T2V-14B-Diffusers")
+        raise SystemExit("Wan checkpoint loading not supported")
+    
+    print(f"[INFO] Loading Wan diffusers format: {model_path}")
+    pipe = WanPipeline.from_pretrained(
+        model_path, torch_dtype=to_mps_dtype()
+    )
 
     device = "mps" if torch.backends.mps.is_available() else "cpu"
     pipe = pipe.to(device)

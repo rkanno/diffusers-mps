@@ -2,6 +2,15 @@
 
 A unified launcher for running Stable Diffusion models using the diffusers library on Apple Silicon (MPS) with support for local Stability Matrix models.
 
+## ⚠️ Important Limitations (as of 9/25/2024)
+
+**Local Checkpoint Support:**
+- ✅ **SDXL models**: Full support for `.safetensors`/`.ckpt` files via `from_single_file()`
+- ❌ **FLUX models**: Checkpoint files NOT supported - use Hugging Face model IDs only
+- ❌ **Wan models**: Checkpoint files NOT supported - use Hugging Face model IDs only
+
+The diffusers library (v0.35.1) does not yet support loading FLUX or Wan models from single checkpoint files. Only SDXL and other Stable Diffusion variants support `from_single_file()` loading.
+
 ## Quick Start
 
 ```bash
@@ -57,13 +66,18 @@ zsh setup.zsh
 ### ⚡ FLUX
 **Best for:** Fast generation, experimental features
 
+**⚠️ Limitation:** Local checkpoint files not supported - use Hugging Face model IDs only
+
 #### Basic Usage
 ```bash
-# Using default FLUX model
-./run.zsh --model flux --prompt "futuristic cityscape"
+# Using Hugging Face FLUX models (recommended)
+./run.zsh --model flux --flux-id "black-forest-labs/FLUX.1-schnell" --prompt "futuristic cityscape" --steps 4
 
-# Using local FLUX model
-./run.zsh --model flux --flux-id "your_flux_model" --prompt "abstract art"
+# FLUX.1-dev (higher quality, more steps)
+./run.zsh --model flux --flux-id "black-forest-labs/FLUX.1-dev" --prompt "detailed artwork" --steps 20
+
+# ❌ Local checkpoint files NOT supported yet
+# ./run.zsh --model flux --flux-id "flux_dev" --prompt "test"  # This will fail
 ```
 
 #### Advanced FLUX Options
@@ -90,13 +104,18 @@ zsh setup.zsh
 ### 🎬 Wan TI2V (Text-to-Video)
 **Best for:** Generating short video clips from text prompts
 
+**⚠️ Limitation:** Local checkpoint files not supported - use Hugging Face model IDs only
+
 #### Basic Usage
 ```bash
-# Generate video from text
-./run.zsh --model wan-ti2v --prompt "a cat walking through a garden"
+# Using Hugging Face Wan models (recommended)
+./run.zsh --model wan-ti2v --wan-ti2v-id "Wan-AI/Wan2.2-TI2V-5B-Diffusers" --prompt "a cat walking through a garden"
 
-# Custom frame count and duration
-./run.zsh --model wan-ti2v --prompt "ocean waves crashing" --frames 24
+# Different Wan model variants
+./run.zsh --model wan-ti2v --wan-ti2v-id "Wan-AI/Wan2.1-T2V-14B-Diffusers" --prompt "ocean waves crashing" --frames 24
+
+# ❌ Local checkpoint files NOT supported yet
+# ./run.zsh --model wan-ti2v --wan-ti2v-id "wan2.2_ti2v_5B_fp16" --prompt "test"  # This will fail
 ```
 
 #### Advanced Video Options
@@ -248,5 +267,12 @@ export MODEL_DIR="$HOME/Models"
 - Adjust guidance: `--guidance 8.0`
 - Use better prompts with more detail
 - Try different models
+
+### Checkpoint Loading Errors
+**Error:** `"FLUX/Wan checkpoint files are not supported yet"`
+- **Solution**: Use Hugging Face model IDs instead of local files
+- **FLUX**: Use `black-forest-labs/FLUX.1-schnell` or `black-forest-labs/FLUX.1-dev`
+- **Wan**: Use `Wan-AI/Wan2.2-TI2V-5B-Diffusers` or similar
+- **Note**: This is a limitation of diffusers v0.35.1, may be fixed in future versions
 
 For more help, check the debug output when running commands.
