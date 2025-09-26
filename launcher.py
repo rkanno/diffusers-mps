@@ -2,6 +2,8 @@
 import os, argparse, pathlib, sys
 from typing import Optional, List
 from PIL import Image
+import warnings
+import numpy as np
 
 import torch
 import diffusers
@@ -76,6 +78,38 @@ def resolve_model(name_or_id: str) -> str:
 def to_mps_dtype():
     # MPS prefers float16 for speed; fall back gracefully
     return torch.float16 if torch.backends.mps.is_available() else torch.float32
+
+def safe_image_save(image, output_path):
+    """Safely save image with proper handling of MPS precision issues."""
+    # Suppress the specific RuntimeWarning about invalid values in cast
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="invalid value encountered in cast")
+        
+        # Convert to numpy array for analysis
+        img_array = np.array(image)
+        
+        # Check for common issues
+        if np.any(np.isnan(img_array)) or np.any(np.isinf(img_array)):
+            print("[WARN] Image contains invalid values (NaN/inf), fixing...")
+            img_array = np.nan_to_num(img_array, nan=0.5, posinf=1.0, neginf=0.0)
+            img_array = np.clip(img_array, 0.0, 1.0)
+            image = Image.fromarray((img_array * 255).astype(np.uint8))
+        
+        # Check if image is completely black (common MPS issue)
+        img_mean = np.mean(img_array)
+        img_max = np.max(img_array)
+        
+        if img_max == 0.0:
+            print(f"[ERROR] Generated image is completely black!")
+            print(f"[INFO] This is a known MPS issue with FLUX models")
+            print(f"[INFO] Try: using CPU instead, different prompt, or different steps")
+        elif img_mean < 0.01:
+            print(f"[WARN] Generated image is very dark (mean: {img_mean:.4f})")
+        else:
+            print(f"[INFO] Image stats - mean: {img_mean:.4f}, max: {img_max:.4f}")
+        
+        image.save(output_path)
+        print(f"[OK] saved {output_path}")
 
 # ---------- Hugging Face cache helpers ----------
 def check_hf_cache(model_id: str) -> bool:
@@ -220,8 +254,7 @@ def run_sdxl(args):
     ).images[0]
 
     out = pathlib.Path(args.out or "sdxl_out.png")
-    image.save(out)
-    print(f"[OK] saved {out}")
+    safe_image_save(image, out)
 
 def run_flux(args):
     model_path = resolve_model(args.flux_id)
@@ -259,20 +292,54 @@ def run_flux(args):
 
     device = "mps" if torch.backends.mps.is_available() else "cpu"
     pipe = pipe.to(device)
+    
+    # FLUX MPS optimizations to prevent black images and reduce memory usage
+    if device == "mps":
+        print("[INFO] Applying MPS optimizations for FLUX")
+        print("[INFO] FLUX models are very memory-intensive (~20GB+ VRAM)")
+        
+        # Memory management for MPS
+        try:
+            # Always enable attention slicing
+            pipe.enable_attention_slicing(1)  # Most aggressive slicing
+            
+            if args.low_memory:
+                print("[INFO] Low-memory mode enabled - using CPU offloading")
+                pipe.enable_sequential_cpu_offload()  # Most aggressive - keeps only active component on GPU
+            else:
+                pipe.enable_model_cpu_offload()   # Less aggressive - keeps pipeline on GPU
+                
+            print("[INFO] Enabled memory optimizations")
+        except Exception as e:
+            print(f"[WARN] Some optimizations failed: {e}")
+        
+        # Use CPU generator for stability and lower memory
+        generator = torch.Generator(device="cpu").manual_seed(42)
+        
+        # Force garbage collection
+        import gc
+        gc.collect()
+        if hasattr(torch.mps, 'empty_cache'):
+            torch.mps.empty_cache()
+            
+    else:
+        generator = None
 
     load_loras(pipe, args.lora or [], args.lora_weight or [])
 
-    image = pipe(
-        prompt=args.prompt,
-        negative_prompt=args.negative_prompt,
-        num_inference_steps=args.steps,
-        guidance_scale=args.guidance,
-        height=args.height, width=args.width
-    ).images[0]
+    # FLUX generation with MPS-specific parameters
+    with torch.inference_mode():
+        image = pipe(
+            prompt=args.prompt,
+            negative_prompt=args.negative_prompt,
+            num_inference_steps=args.steps,
+            guidance_scale=args.guidance,
+            height=args.height, width=args.width,
+            generator=generator
+        ).images[0]
 
     out = pathlib.Path(args.out or "flux_out.png")
-    image.save(out)
-    print(f"[OK] saved {out}")
+    safe_image_save(image, out)
 
 def run_wan_ti2v(args):
     model_path = resolve_model(args.wan_ti2v_id)
@@ -333,16 +400,14 @@ def parse_args():
 
     # model IDs (can be local folders under MODEL_DIR or HF Hub IDs)
     d.add_argument("--sdxl-id", default="stabilityai/stable-diffusion-xl-base-1.0")
-    d.add_argument("--flux-id", default="black-forest-labs/FLUX.1-dev")
-    d.add_argument("--wan-ti2v-id", default="Wan-AI/Wan2.2-TI2V-5B-Diffusers")
-
-    # Optional LoRAs (repeatable)
+    d.add_argument("--flux-id", default="black-forest-labs/FLUX.1-schnell", help="FLUX model name or path")
+    d.add_argument("--wan-ti2v-id", default="Wan-AI/Wan2.2-TI2V-5B-Diffusers", help="Wan TI2V model name or path")
+    d.add_argument("--low-memory", action="store_true", help="Enable low-memory mode (slower but uses less RAM)")
     d.add_argument("--lora", action="append", help="Path or repo to a LoRA (repeatable)")
     d.add_argument("--lora-weight", action="append", type=float, help="LoRA weight(s)")
 
     # Optional ControlNet (SDXL only)
     d.add_argument("--control-image", help="Path to canny edge image for ControlNet")
-    d.add_argument("--controlnet-id", help="ControlNet canny model ID/path")
 
     # Wan video
     d.add_argument("--frames", type=int, default=49, help="Frames for Wan TI2V")

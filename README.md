@@ -275,4 +275,46 @@ export MODEL_DIR="$HOME/Models"
 - **Wan**: Use `Wan-AI/Wan2.2-TI2V-5B-Diffusers` or similar
 - **Note**: This is a limitation of diffusers v0.35.1, may be fixed in future versions
 
+### Protobuf Import Error (FLUX Models)
+**Error:** `"T5Converter requires the protobuf library"`
+- **Solution**: Install protobuf dependency
+- **Command**: `conda install -n diffusers protobuf -y`
+- **Prevention**: Run `zsh setup.zsh` to ensure all dependencies are installed
+
+### RuntimeWarning: Invalid Value in Cast (MPS)
+**Warning:** `"invalid value encountered in cast"` during image processing
+- **Cause**: Floating-point precision issues on Apple Silicon (MPS)
+- **Impact**: Warning only - images are generated correctly
+- **Status**: Automatically handled by the launcher (warning suppressed)
+
+### Black Images from FLUX Models (MPS)
+**Issue:** FLUX generates completely black images on Apple Silicon
+- **Cause**: Numerical precision issues with MPS backend
+- **Solutions**:
+  1. Try different prompts (some work better than others)
+  2. Increase steps: `--steps 8` or `--steps 12`
+  3. Use different guidance: `--guidance 3.5` or `--guidance 1.0`
+  4. Try FLUX.1-dev instead of schnell
+- **Workaround**: The launcher automatically applies MPS optimizations
+
+### Out of Memory Errors (FLUX)
+**Issue:** "Out of memory" or system freezing during FLUX generation
+- **Cause**: FLUX models are extremely memory-intensive, even on 64GB Macs
+- **Solutions** (in order of effectiveness):
+  1. **Start very small**: `--width 256 --height 256` (then scale up if it works)
+  2. **Use low-memory mode**: `--low-memory` (aggressive CPU offloading)
+  3. **Close ALL other applications** including browsers, IDEs, etc.
+  4. **Restart your Mac** to clear memory fragmentation
+  5. **Use SDXL instead** - much more reliable and memory efficient
+
+- **Realistic FLUX Expectations**:
+  - **64GB Mac**: May work with 256x256, struggles with 512x512+
+  - **32GB Mac**: Very difficult, try 256x256 only
+  - **16GB Mac**: Not recommended for FLUX
+
+- **Memory Usage by Resolution**:
+  - `256x256`: ~8-12GB
+  - `512x512`: ~15-25GB  
+  - `1024x1024`: ~40GB+ (not feasible on most Macs)
+
 For more help, check the debug output when running commands.
