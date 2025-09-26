@@ -22,6 +22,7 @@ else
   echo "[i] Env $ENV_NAME already exists; updating packages"
   conda activate "$ENV_NAME"
   pip install -U torch torchvision diffusers transformers accelerate safetensors sentencepiece huggingface_hub
+  conda install protobuf -y
 fi
 
 # Deactivate current environment if active, then activate diffusers env
